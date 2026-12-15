@@ -3,50 +3,58 @@ import hashlib
 from datetime import datetime, timedelta
 from typing import List
 
-import pymysql
+import psycopg2
+from psycopg2.extras import RealDictCursor
 import jwt
 from dotenv import load_dotenv
-from fastapi import FastAPI, Depends, HTTPException, Header
-from pydantic import BaseModel
 from fastapi import FastAPI, Depends, HTTPException
+from pydantic import BaseModel
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 load_dotenv(override=True)
 
+DATABASE_URL = os.getenv("DATABASE_URL")
 DB_HOST = os.getenv("DB_HOST")
-DB_PORT = int(os.getenv("DB_PORT", 3306))
+DB_PORT = int(os.getenv("DB_PORT", 5432))
 DB_USER = os.getenv("DB_USER")
 DB_PASSWORD = os.getenv("DB_PASSWORD")
 DB_NAME = os.getenv("DB_NAME")
+
 CLAVE_SECRETA = os.getenv("CLAVE_SECRETA", "mi_clave_secreta_2026")
 ALGORITHM = "HS256"
 
 app = FastAPI()
 security = HTTPBearer()
+
+
 def get_connection():
-    return pymysql.connect(
+    if DATABASE_URL:
+        return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+    return psycopg2.connect(
         host=DB_HOST,
         port=DB_PORT,
         user=DB_USER,
         password=DB_PASSWORD,
-        database=DB_NAME,
-        cursorclass=pymysql.cursors.DictCursor
+        dbname=DB_NAME,
+        cursor_factory=RealDictCursor,
     )
+
 
 class LoginRequest(BaseModel):
     username: str
     password: str
 
+
 class MatricesRequest(BaseModel):
     matriz_a: List[List[float]]
     matriz_b: List[List[float]]
+
 
 def generar_token(username):
     expira = datetime.utcnow() + timedelta(hours=2)
     datos = {"sub": username, "exp": expira}
     return jwt.encode(datos, CLAVE_SECRETA, algorithm=ALGORITHM)
 
-security = HTTPBearer()
 
 def obtener_usuario(credentials: HTTPAuthorizationCredentials = Depends(security)):
     token = credentials.credentials
@@ -71,9 +79,11 @@ def obtener_usuario(credentials: HTTPAuthorizationCredentials = Depends(security
     finally:
         conn.close()
 
+
 @app.get("/")
 def root():
     return {"mensaje": "API de multiplicacion de matrices"}
+
 
 @app.post("/login/")
 def login(datos: LoginRequest):
@@ -93,12 +103,14 @@ def login(datos: LoginRequest):
     token = generar_token(user["username"])
     return {"access_token": token, "token_type": "bearer"}
 
+
 @app.get("/credenciales")
 def credenciales(usuario: dict = Depends(obtener_usuario)):
     return {
         "id": usuario["id"],
-        "username": usuario["username"]
+        "username": usuario["username"],
     }
+
 
 @app.post("/multiplica")
 def multiplica(datos: MatricesRequest, usuario: dict = Depends(obtener_usuario)):
@@ -134,5 +146,5 @@ def multiplica(datos: MatricesRequest, usuario: dict = Depends(obtener_usuario))
         resultado.append(fila)
 
     return {
-        "resultado": resultado
+        "resultado": resultado,
     }
